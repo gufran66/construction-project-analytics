@@ -172,6 +172,7 @@ Stores actual expenses recorded against construction projects.
 | TransactionRef | VARCHAR(30) | Unique | No | Transaction reference number |
 | ProjectID | INT | FK | No | Reference to Projects |
 | CostCategoryID | INT | FK | No | Reference to CostCategories |
+| GoodsReceiptID | INT | FK | Yes | Reference to GoodsReceipts for material receipt expenses |
 | TransactionDate | DATE | - | No | Date of the expense |
 | Description | NVARCHAR(250) | - | No | Description of the expense |
 | CostAmount | DECIMAL(18,3) | - | No | Actual expense amount |
@@ -224,6 +225,7 @@ Stores general information about purchase orders raised for construction project
 | POStatus | VARCHAR(30) | - | No | Current purchase order status |
 | Remarks | NVARCHAR(250) | - | Yes | Additional purchase order information |
 | CreatedDate | DATETIME2 | - | No | Record creation date |
+| CancellationDate | DATE | - | Yes | Date on which the purchase order was cancelled |
 
 Business Rules:
 
@@ -248,6 +250,7 @@ Stores information about individual materials ordered through purchase orders.
 | ExpectedDeliveryDate | DATE | - | No | Expected material delivery date |
 | LineStatus | VARCHAR(30) | - | No | Current purchase order line status |
 | CreatedDate | DATETIME2 | - | No | Record creation date |
+| CancellationDate | DATE | - | Yes | Date on which remaining order quanity was cancelled |
 
 Business Rules:
 
@@ -310,3 +313,236 @@ Business Rules:
 - Material consumption must not exceed the quantity available at the project site.
 - Historical consumption records will be maintained for reporting.
 
+## 5. Database Keys and Constraints
+
+Database constraints will be used to maintain data accuracy, prevent duplicate records and ensure valid relationships between tables.
+
+### 5.1 Primary Keys
+
+Each table will have an integer primary key that uniquely identifies each record. Primary keys will be automatically generated using the SQL Server IDENTITY property.
+
+| Table Name | Primary Key |
+|---|---|
+| Projects | ProjectID |
+| Suppliers | SupplierID |
+| MaterialCategories | MaterialCategoryID |
+| UnitsOfMeasure | UnitID |
+| Materials | MaterialID |
+| CostCategories | CostCategoryID |
+| ProjectBudgets | BudgetID |
+| ProjectCosts | CostID |
+| ProjectProgress | ProgressID |
+| PurchaseOrderHeaders | PurchaseOrderID |
+| PurchaseOrderLines | POLineID |
+| GoodsReceipts | GoodsReceiptID |
+| MaterialConsumption | ConsumptionID |
+
+### 5.2 Foreign Keys
+
+Foreign keys will ensure that transaction records reference valid records in the related tables.
+
+| Table Name | Foreign Key | Referenced Table |
+|---|---|---|
+| Materials | MaterialCategoryID | MaterialCategories |
+| Materials | UnitID | UnitsOfMeasure |
+| ProjectBudgets | ProjectID | Projects |
+| ProjectBudgets | CostCategoryID | CostCategories |
+| ProjectCosts | ProjectID | Projects |
+| ProjectCosts | CostCategoryID | CostCategories |
+| ProjectProgress | ProjectID | Projects |
+| PurchaseOrderHeaders | ProjectID | Projects |
+| PurchaseOrderHeaders | SupplierID | Suppliers |
+| PurchaseOrderLines | PurchaseOrderID | PurchaseOrderHeaders |
+| PurchaseOrderLines | MaterialID | Materials |
+| GoodsReceipts | POLineID | PurchaseOrderLines |
+| MaterialConsumption | ProjectID | Projects |
+| MaterialConsumption | MaterialID | Materials |
+| ProjectCosts | GoodsReceiptsID | ProjectCosts |
+
+### 5.3 Unique Constraints
+
+Unique constraints will prevent duplicate business reference numbers and records.
+
+| Table Name | Unique Column or Combination |
+|---|---|
+| Projects | ProjectCode |
+| Suppliers | SupplierCode |
+| MaterialCategories | CategoryCode |
+| UnitsOfMeasure | UnitCode |
+| Materials | MaterialCode |
+| CostCategories | CategoryCode |
+| ProjectBudgets | ProjectID, CostCategoryID |
+| ProjectCosts | TransactionRef |
+| ProjectProgress | ProjectID, ReportingDate |
+| PurchaseOrderHeaders | PONumber |
+| PurchaseOrderLines | PurchaseOrderID, LineNumber |
+| GoodsReceipts | GRNNumber, GRNLineNumber |
+| MaterialConsumption | ConsumptionRef |
+
+### 5.4 Check Constraints
+
+Check constraints will be used to prevent invalid values from being entered into the database.
+
+| Table Name | Validation Rule |
+|---|---|
+| Projects | PlannedEndDate must be on or after PlannedStartDate |
+| Projects | ActualEndDate must be on or after ActualStartDate, if an actual end date exists |
+| Projects | ProjectStatus must contain an allowed status |
+| Suppliers | PaymentTermsDays must be greater than or equal to zero |
+| Materials | StandardUnitCost must be greater than or equal to zero |
+| ProjectBudgets | BudgetAmount must be greater than or equal to zero |
+| ProjectProgress | PlannedProgress must be between 0 and 100 |
+| ProjectProgress | ActualProgress must be between 0 and 100 |
+| ProjectProgress | ReportingDate must be the last day of the reporting month |
+| PurchaseOrderHeaders | POStatus must contain an allowed status |
+| PurchaseOrderHeaders | ApprovalDate cannot be earlier than PODate |
+| PurchaseOrderLines | LineNumber must be greater than zero |
+| PurchaseOrderLines | OrderedQuantity must be greater than zero |
+| PurchaseOrderLines | UnitPrice must be greater than or equal to zero |
+| PurchaseOrderLines | LineStatus must contain an allowed status |
+| GoodsReceipts | GRNLineNumber must be greater than zero |
+| GoodsReceipts | ReceivedQuantity must be greater than zero |
+| MaterialConsumption | ConsumedQuantity must be greater than zero |
+| MaterialConsumption | UnitCost must be greater than or equal to zero |
+
+### 5.5 Default Constraints
+
+Default values will be assigned to commonly used fields.
+
+| Column | Default Value |
+|---|---|
+| CreatedDate | Current system date and time |
+| IsActive | 1 (Active) |
+| ProjectStatus | Not Started |
+| POStatus | Pending Approval |
+| LineStatus | Open |
+
+### 5.6 Allowed Status Values
+
+| Status Type | Allowed Values |
+|---|---|
+| ProjectStatus | Not Started, Ongoing, Delayed, Completed |
+| POStatus | Pending Approval, Open, Partially Received, Completed, Cancelled |
+| LineStatus | Open, Partially Received, Completed, Cancelled |
+
+### 5.7 Additional Business Validations
+
+Some business rules require validation across multiple records or tables and cannot be handled using standard check constraints alone.
+
+These include:
+
+- Total received quantity must not exceed the ordered quantity.
+- Material consumption must not exceed available material quantities at the time of consumption.
+- Goods receipt dates must not be earlier than purchase order approval dates.
+- Expected delivery dates must not be earlier than purchase order dates.
+- Purchase order status must be consistent with approval and delivery records.
+- Completed projects must have an actual completion date and final progress of 100 percent.
+- Material receipt costs must not be duplicated in project cost records.
+
+These rules will be handled through SQL stored procedures and data validation queries.
+
+### 5.8 Referential Integrity
+
+Automatic cascading deletion will not be enabled for foreign key relationships. Master records referenced by historical transactions cannot be deleted directly.
+
+This will help preserve historical project, procurement and financial information.
+
+## 6. Database Relationships
+
+The database will use one-to-many relationships to connect master tables and transaction tables. Primary keys and foreign keys will be used to maintain these relationships.
+
+### 6.1 Table Relationships
+
+| Parent Table | Child Table | Relationship | Linking Column |
+|---|---|---|---|
+| MaterialCategories | Materials | One-to-Many | MaterialCategoryID |
+| UnitsOfMeasure | Materials | One-to-Many | UnitID |
+| Projects | ProjectBudgets | One-to-Many | ProjectID |
+| CostCategories | ProjectBudgets | One-to-Many | CostCategoryID |
+| Projects | ProjectCosts | One-to-Many | ProjectID |
+| CostCategories | ProjectCosts | One-to-Many | CostCategoryID |
+| Projects | ProjectProgress | One-to-Many | ProjectID |
+| Projects | PurchaseOrderHeaders | One-to-Many | ProjectID |
+| Suppliers | PurchaseOrderHeaders | One-to-Many | SupplierID |
+| PurchaseOrderHeaders | PurchaseOrderLines | One-to-Many | PurchaseOrderID |
+| Materials | PurchaseOrderLines | One-to-Many | MaterialID |
+| PurchaseOrderLines | GoodsReceipts | One-to-Many | POLineID |
+| Projects | MaterialConsumption | One-to-Many | ProjectID |
+| Materials | MaterialConsumption | One-to-Many | MaterialID |
+| GoodsReceipts | ProjectsCosts | One-to-Zero-or-One | GoodsReceiptsID |
+
+### 6.2 Relationship Rules
+
+- A project can have multiple budget allocations, cost transactions, progress records, purchase orders and material consumption records.
+- A supplier can be associated with multiple purchase orders.
+- A purchase order can contain multiple purchase order lines.
+- A purchase order line can have multiple goods receipt records.
+- A material category can contain multiple materials.
+- A unit of measurement can be assigned to multiple materials.
+- A material can appear in multiple purchase order lines and material consumption records.
+- A cost category can be used across multiple project budgets and cost transactions.
+- Each child record must reference an existing parent record.
+- A parent record may exist without any related child records.
+
+### 6.3 Many-to-Many Relationships
+
+Some business entities have indirect many-to-many relationships.
+
+| Entity 1 | Entity 2 | Linking Table |
+|---|---|---|
+| Projects | Suppliers | PurchaseOrderHeaders |
+| Projects | Materials | MaterialConsumption |
+| Projects | CostCategories | ProjectBudgets |
+| Materials | PurchaseOrderHeaders | PurchaseOrderLines |
+
+These relationships will be managed through transaction tables instead of creating direct many-to-many relationships.
+
+### 6.4 Reporting Considerations
+
+The operational database will contain normalised tables to reduce data duplication and maintain data integrity.
+
+SQL views will be created to prepare the data for reporting. The Power BI data model will follow a star schema approach, where dimension tables will be connected to fact tables.
+
+Transaction tables with different levels of granularity will be handled separately to avoid duplicate records and incorrect calculations.
+
+
+## 7. Entity Relationship Diagram
+
+The database relationships are visually represented in the
+[Entity Relationship Diagram](Entity-Relationship-Diagram.md).
+
+## 8. Final Design Review
+
+The database design has been reviewed against the business and reporting requirements.
+
+The final database structure consists of 13 tables, including six master tables and seven transaction tables.
+
+### 8.1 Design Summary
+
+| Component | Count |
+|---|---:|
+| Master Tables | 6 |
+| Transaction Tables | 7 |
+| Total Tables | 13 |
+| Primary Keys | 13 |
+| Foreign Key Relationships | 15 |
+
+### 8.2 Final Design Considerations
+
+- Material receipt expenses will be linked to their original goods receipt records.
+- A filtered unique index will prevent duplicate expense records against the same goods receipt.
+- Purchase order cancellation dates will be maintained for historical reporting.
+- Cancellation dates must be consistent with purchase order and line statuses.
+- Approved purchase order quantities and prices will not be revised in the initial version.
+- Material consumption will be analysed separately from actual project expenditure.
+- Database constraints and stored procedures will be used to maintain data integrity.
+- SQL views will be developed to prepare data for Power BI reporting.
+- The database will use fictional data and will not contain confidential company information.
+
+### 8.3 Related Documentation
+
+- [Business Requirements](Business-Requirements.md)
+- [Entity Relationship Diagram](Entity-Relationship-Diagram.md)
+- [Data Dictionary](Data-Dictionary.md)
+
+The database design will be used as the reference for SQL database development, synthetic data generation and reporting.
